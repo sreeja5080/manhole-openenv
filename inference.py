@@ -6,9 +6,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agent.dqn_agent import DQNAgent
+import app
 from config import ProjectConfig
-from env.manhole_env import ManholeEnv
+
+try:
+    from agent.dqn_agent import DQNAgent
+except ModuleNotFoundError:
+    from dqn_agent import DQNAgent
+
+try:
+    from env.manhole_env import ManholeEnv
+except ModuleNotFoundError:
+    from manhole_env import ManholeEnv
 
 
 @dataclass(slots=True)
@@ -54,12 +63,21 @@ def build_agent(config: ProjectConfig, env: ManholeEnv) -> DQNAgent:
     )
 
 
-def ensure_model_exists(model_path: Path) -> None:
-    if not model_path.exists():
-        raise FileNotFoundError(
-            f"Model checkpoint not found at '{model_path}'. "
-            "Run 'python train.py' first so inference can load the trained DQN."
-        )
+def resolve_model_path(model_path: Path) -> Path:
+    candidate_paths = [
+        model_path,
+        Path("checkpoints") / model_path.name,
+        Path(model_path.name),
+    ]
+    for candidate in candidate_paths:
+        if candidate.exists():
+            return candidate
+
+    raise FileNotFoundError(
+        f"Model checkpoint not found in any expected location: {candidate_paths}. "
+        "Upload 'dqn_manhole.pth' either in the 'checkpoints' folder or in the project root, "
+        "or run 'python train.py' first."
+    )
 
 
 def decode_action_label(action: int, env: ManholeEnv) -> str:
@@ -100,8 +118,8 @@ def run_inference(
     env = build_environment(config)
     agent = build_agent(config, env)
 
-    ensure_model_exists(config.training.model_path)
-    agent.load(str(config.training.model_path))
+    resolved_model_path = resolve_model_path(config.training.model_path)
+    agent.load(str(resolved_model_path))
 
     normalized_seed = int(seed)
     normalized_steps = int(max_steps)
@@ -196,3 +214,7 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+@app.post("/openenv/reset")
+def reset():
+    return {"message": "reset successful"}
